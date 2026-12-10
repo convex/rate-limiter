@@ -210,6 +210,20 @@ export function validateCredit(name: string, count: number) {
   if (count < 0) {
     throw new Error(`Rate limit ${name} credit count ${count} is negative`);
   }
+  validateCount(name, count);
+}
+
+/**
+ * A count has to be a number the limit can do arithmetic with. A negative
+ * count would hand capacity back, and NaN would be stored as the limit's
+ * value, where it passes every comparison from then on.
+ */
+export function validateCount(name: string, count: number) {
+  if (!Number.isFinite(count) || count < 0) {
+    throw new Error(
+      `Rate limit ${name} count ${count} must be a finite number >= 0.`,
+    );
+  }
 }
 
 export function configWithDefaults(config: Infer<typeof configValidator>) {
@@ -234,8 +248,9 @@ function validateRequest(args: RateLimitArgs) {
   const shardFactor = shards < MIN_CHOOSE_TWO ? 1 : shards / 2;
   const max = capacity / shardFactor;
   const count = args.count ?? 1;
+  validateCount(args.name, count);
   if (args.reserve) {
-    if (config.maxReserved) {
+    if (config.maxReserved !== undefined) {
       const maxReserved = config.maxReserved / shardFactor;
       if (count > max + maxReserved) {
         throw new Error(
@@ -309,9 +324,17 @@ export function _checkRateLimitInternal(
     now,
     count,
   );
+  // Past what a float can hold there's nothing left to compare or store.
+  // (`retryAfter` may be infinite: a limit with rate 0 never refills.)
+  if (!Number.isFinite(value) || !Number.isFinite(ts)) {
+    throw new Error(`Rate limit count ${count} is too large to track.`);
+  }
 
   if (value < 0) {
-    if (!reserve || (config.maxReserved && -value > config.maxReserved)) {
+    if (
+      !reserve ||
+      (config.maxReserved !== undefined && -value > config.maxReserved)
+    ) {
       return {
         status: { ok: false, retryAfter: retryAfter! } as const,
         value,

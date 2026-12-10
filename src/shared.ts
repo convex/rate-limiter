@@ -240,13 +240,20 @@ export function calculateRateLimit(
   count: number = 0,
 ) {
   const max = config.capacity ?? config.rate;
-  const state = existing ?? {
-    value: max,
-    ts:
-      config.kind === "fixed window"
-        ? (config.start ?? now - Math.floor(Math.random() * config.period))
-        : now,
-  };
+  const state = existing
+    ? {
+        // A stored value that isn't finite (left by a version that took any
+        // count) would pass every comparison below, so it counts as full.
+        value: Number.isFinite(existing.value) ? existing.value : max,
+        ts: existing.ts,
+      }
+    : {
+        value: max,
+        ts:
+          config.kind === "fixed window"
+            ? (config.start ?? now - Math.floor(Math.random() * config.period))
+            : now,
+      };
 
   let ts: number;
   let value: number;
