@@ -105,6 +105,31 @@ describe("worker", () => {
     expect(after.retryAfter).toBeGreaterThan(0);
   });
 
+  test.each([2, 3])(
+    "%s counts too large to add up leave the limit as far in debt as it can be",
+    async (updates) => {
+      const t = initConvexTest();
+      const config = tokenBucketConfig({ rate: 1, period: HOUR });
+      const huge = consumeUpdate({
+        name: "huge",
+        config,
+        count: Number.MAX_VALUE,
+      });
+      await t.mutation(api.lib.enqueueUpdates, {
+        updates: Array.from({ length: updates }, () => huge),
+      });
+      await drain(t);
+
+      const applied = await shards(t);
+      expect(applied.map((shard) => shard.value)).toEqual([-Number.MAX_VALUE]);
+      const after = await t.query(api.lib.checkRateLimit, {
+        name: "huge",
+        config,
+      });
+      expect(after.ok).toBe(false);
+    },
+  );
+
   test("updates for the same limit fold into one write", async () => {
     const t = initConvexTest();
     const config = tokenBucketConfig({
