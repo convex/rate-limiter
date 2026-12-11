@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- Reject a `count` that isn't a finite number of at least 0, honor
+  `maxReserved: 0`, and treat a stored value that isn't finite as a full limit
+  ([#92](https://github.com/convex/rate-limiter/issues/92)).
+
+  A negative `count` used to give capacity back and now throws. If your `count`
+  can be negative, only make the call when it's positive. To give capacity back
+  on purpose, use `credit`.
+
 ## 0.4.3
 
 - Add `rateLimiter.credit(...)` to give capacity back to a rate limit.
