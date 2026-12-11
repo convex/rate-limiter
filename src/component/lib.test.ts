@@ -671,3 +671,130 @@ describe("asynchronous configs", () => {
     expect(applied.shards).toBe(1);
   });
 });
+
+describe.each(["token bucket", "fixed window"] as const)(
+  "counts and stored values that aren't usable numbers: %s",
+  (kind) => {
+    const config = { kind, rate: 1, period: Hour };
+    const invalid = [-1, -100, NaN, Infinity, -Infinity];
+
+    test.each(invalid)(
+      "rateLimit rejects a count of %s and the limit still holds",
+      async (count) => {
+        const t = convexTest(schema, modules);
+        const name = "invalid";
+        expect((await t.mutation(api.lib.rateLimit, { name, config })).ok).toBe(
+          true,
+        );
+        await expect(
+          t.mutation(api.lib.rateLimit, { name, config, count, reserve: true }),
+        ).rejects.toThrow(`count ${count} must be a finite number >= 0`);
+        expect(
+          (await t.query(api.lib.checkRateLimit, { name, config })).ok,
+        ).toBe(false);
+      },
+    );
+
+    test.each(invalid)(
+      "checkRateLimit rejects a count of %s",
+      async (count) => {
+        const t = convexTest(schema, modules);
+        await expect(
+          t.query(api.lib.checkRateLimit, {
+            name: "invalid",
+            config,
+            count,
+            reserve: true,
+          }),
+        ).rejects.toThrow(`count ${count} must be a finite number >= 0`);
+      },
+    );
+
+    test.each([NaN, Infinity])(
+      "creditRateLimit rejects a count of %s",
+      async (count) => {
+        const t = convexTest(schema, modules);
+        await expect(
+          t.mutation(api.lib.creditRateLimit, {
+            name: "invalid",
+            config,
+            count,
+          }),
+        ).rejects.toThrow(`count ${count} must be a finite number >= 0`);
+      },
+    );
+
+    test.each(invalid)(
+      "a consume update with a count of %s can't be queued",
+      async (count) => {
+        const t = convexTest(schema, modules);
+        const update = {
+          kind: "consume" as const,
+          name: "invalid",
+          count,
+          ts: Date.now(),
+          config: { ...config, applyUpdates: "asynchronously" as const },
+        };
+        await expect(
+          t.mutation(api.lib.enqueueUpdates, { updates: [update] }),
+        ).rejects.toThrow(`count ${count} must be a finite number >= 0`);
+      },
+    );
+
+    test("maxReserved: 0 allows no reservation", async () => {
+      const t = convexTest(schema, modules);
+      const name = "no-reserve";
+      const none = { ...config, maxReserved: 0 };
+      await expect(
+        t.mutation(api.lib.rateLimit, {
+          name,
+          config: none,
+          count: 2,
+          reserve: true,
+        }),
+      ).rejects.toThrow("count 2 exceeds 1");
+      const args = { name, config: none, reserve: true };
+      expect((await t.mutation(api.lib.rateLimit, args)).ok).toBe(true);
+      expect((await t.mutation(api.lib.rateLimit, args)).ok).toBe(false);
+    });
+
+    test("a reservation too large to track throws and stores nothing", async () => {
+      const t = convexTest(schema, modules);
+      const huge = {
+        name: "huge",
+        config,
+        count: Number.MAX_VALUE,
+        reserve: true,
+      };
+      expect((await t.mutation(api.lib.rateLimit, huge)).ok).toBe(true);
+      const before = await shardValues(t, "huge");
+      await expect(t.mutation(api.lib.rateLimit, huge)).rejects.toThrow(
+        "too large to track",
+      );
+      expect(await shardValues(t, "huge")).toEqual(before);
+      expect(before.every(Number.isFinite)).toBe(true);
+    });
+
+    test.each([NaN, Infinity, -Infinity])(
+      "a stored value of %s counts as a fresh limit",
+      async (value) => {
+        const t = convexTest(schema, modules);
+        const name = "poisoned";
+        await t.run(async (ctx) => {
+          await ctx.db.insert("rateLimits", {
+            name,
+            value,
+            ts: Date.now(),
+            shard: 0,
+          });
+        });
+        expect((await t.mutation(api.lib.rateLimit, { name, config })).ok).toBe(
+          true,
+        );
+        expect((await t.mutation(api.lib.rateLimit, { name, config })).ok).toBe(
+          false,
+        );
+      },
+    );
+  },
+);

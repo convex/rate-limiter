@@ -104,7 +104,9 @@ export const processBatch = internalMutation({
             now,
             update.count,
           );
-          state.next = { value, ts };
+          // This can't refuse an update that is already queued, so a debt
+          // too large for a float is held at the largest one a float can.
+          state.next = { value: Math.max(value, -Number.MAX_VALUE), ts };
           break;
         }
         case "credit": {

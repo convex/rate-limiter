@@ -15,6 +15,7 @@ import {
   configWithDefaults,
   creditRateLimitSharded,
   getShard,
+  validateCount,
   validateCredit,
 } from "./internal.js";
 import { api } from "./_generated/api.js";
@@ -143,6 +144,8 @@ export const enqueueUpdates = mutation({
       }
       if (update.kind === "credit") {
         validateCredit(update.name, update.count);
+      } else if (update.kind === "consume") {
+        validateCount(update.name, update.count);
       }
     }
     await Promise.all(
