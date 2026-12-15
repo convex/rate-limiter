@@ -8,6 +8,29 @@ const Second = 1_000;
 const Minute = 60 * Second;
 const Hour = 60 * Minute;
 
+test("the README's LLM limit accepts 5,000 tokens on first use and after reset", async () => {
+  const t = convexTest(schema, modules);
+  const name = "llmTokens";
+  const config = {
+    kind: "token bucket" as const,
+    rate: 40_000,
+    period: Minute,
+    shards: 10,
+  };
+  // Each shard holds 4,000. The two used must have 3,000 left between them.
+  async function checkFirstRequest() {
+    const args = { name, config, count: 5_000 };
+    expect((await t.query(api.lib.checkRateLimit, args)).ok).toBe(true);
+    expect((await t.mutation(api.lib.rateLimit, args)).ok).toBe(true);
+    const rows = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    expect(rows).toHaveLength(2);
+    expect(rows.reduce((sum, row) => sum + row.value, 0)).toBe(3_000);
+  }
+  await checkFirstRequest();
+  await t.mutation(api.lib.resetRateLimit, { name });
+  await checkFirstRequest();
+});
+
 describe.each(["token bucket", "fixed window"] as const)(
   "rateLimit %s",
   (kind) => {

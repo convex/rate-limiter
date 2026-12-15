@@ -57,7 +57,11 @@ async function checkRateLimitSharded(
   const shardArgs = { ...args, config };
   const [oneShard, twoShard] = getTwoRandomShards(shards);
   const one = await checkShard(db, shardArgs, oneShard);
-  if (!one.existing || shards < MIN_CHOOSE_TWO) return returnSingle(one);
+  // A shard with no document is full: if it can't serve the call alone, it
+  // still has to be combined with a second one.
+  if (shards < MIN_CHOOSE_TWO || (!one.existing && one.status.ok)) {
+    return returnSingle(one);
+  }
   // Find another shard to check
   const two = await checkShard(db, shardArgs, twoShard);
   if (one.status.ok && !two.status.ok) {
