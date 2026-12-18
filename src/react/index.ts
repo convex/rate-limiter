@@ -104,7 +104,7 @@ export function useRateLimit(
     [rateLimitData, timeOffset],
   );
 
-  const currentValue = check(Date.now(), count ?? 1);
+  const currentValue = check(undefined, count ?? 1);
   const ret = useMemo(() => {
     if (!currentValue) return { status: undefined, check };
     if (currentValue.value < 0) {

@@ -156,9 +156,11 @@ const { api, createTest } = app.defineModules({
 type TestConvex = ReturnType<typeof createTest>;
 
 async function drain(t: TestConvex) {
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await t.finishAllScheduledFunctions(vi.advanceTimersToNextTimer);
 }
 
+// Even with fake timers, convex-test can advance the transaction clock by
+// 1 ms, refilling 10 / HOUR tokens. Compare refilled values to five decimals.
 async function valueOf(t: TestConvex, limit: LimitName, key?: string) {
   return (await t.query(api.limits.value, { limit, key })).value;
 }
@@ -183,7 +185,7 @@ describe("asynchronous", () => {
     expect(await valueOf(t, "async")).toBe(3);
 
     await drain(t);
-    expect(await valueOf(t, "async")).toBe(0);
+    expect(await valueOf(t, "async")).toBeCloseTo(0, 5);
     const blocked = await t.query(api.limits.check, { limit: "async" });
     expect(blocked.ok).toBe(false);
     expect(blocked.retryAfter).toBeGreaterThan(0);
@@ -267,7 +269,7 @@ describe("asynchronous", () => {
 
     await t.mutation(api.limits.credit, { limit: "async", count: 2 });
     // The credit is queued for the worker, so nothing has changed yet.
-    expect(await valueOf(t, "async")).toBe(0);
+    expect(await valueOf(t, "async")).toBeCloseTo(0, 5);
     await drain(t);
 
     expect(await valueOf(t, "async")).toBeGreaterThanOrEqual(2);
@@ -313,7 +315,7 @@ describe("transactional", () => {
         (await t.mutation(api.limits.consume, { limit: "strict" })).ok,
       ).toBe(true);
     }
-    expect(await valueOf(t, "strict")).toBe(0);
+    expect(await valueOf(t, "strict")).toBeCloseTo(0, 5);
     expect((await t.mutation(api.limits.consume, { limit: "strict" })).ok).toBe(
       false,
     );
@@ -326,7 +328,7 @@ describe("transactional", () => {
     }
     await t.mutation(api.limits.credit, { limit: "strict", count: 2 });
 
-    expect(await valueOf(t, "strict")).toBe(2);
+    expect(await valueOf(t, "strict")).toBeCloseTo(2, 5);
     expect((await t.mutation(api.limits.consume, { limit: "strict" })).ok).toBe(
       true,
     );

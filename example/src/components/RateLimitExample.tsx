@@ -18,14 +18,15 @@ export const RateLimitExample = () => {
     count: count,
   });
 
-  const [value, setValue] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const value = check(now)?.value ?? null;
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setValue(check(Date.now())?.value ?? null);
+      setNow(Date.now());
     }, 100);
     return () => clearInterval(interval);
-  }, [check]);
+  }, []);
 
   const handleConsume = useCallback(async () => {
     setIsLoading(true);
@@ -48,7 +49,6 @@ export const RateLimitExample = () => {
   const getRelativeTime = (timestamp: number | null) => {
     if (!timestamp) return null;
 
-    const now = Date.now();
     const diffSeconds = Math.ceil((timestamp - now) / 1000);
 
     // For short durations, show exact seconds
@@ -58,7 +58,7 @@ export const RateLimitExample = () => {
     }
 
     // For longer durations, use dayjs relative time
-    return dayjs(timestamp).fromNow();
+    return dayjs(timestamp).from(now);
   };
 
   return (
@@ -91,15 +91,17 @@ export const RateLimitExample = () => {
 });
 
 // Real-time status checking
+const [now, setNow] = useState(Date.now);
+const value = check(now)?.value ?? null;
 useEffect(() => {
   const interval = setInterval(() => {
-    setValue(check(Date.now())?.value ?? null);
+    setNow(Date.now());
   }, 100);
   return () => clearInterval(interval);
-}, [check]);
+}, []);
 
 // status.ok: ${status?.ok ? "true ✅" : "false 🚫"}
-// check(Date.now()): ${value !== null ? value.toFixed(1) : "Loading..."}
+// check(now): ${value !== null ? value.toFixed(1) : "Loading..."}
 // status.retryAt: ${status?.retryAt ? status.retryAt.toFixed(0) + " (" + formatRetryTime(status.retryAt) + ")" : "undefined"}
 `}</code>
         </pre>
