@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useConvex } from "convex/react";
 import type { FunctionReference } from "convex/server";
 import {
@@ -40,10 +40,12 @@ export type GetServerTimeMutation = FunctionReference<
  * @param getServerTimeMutation A mutation that returns the current server time (Date.now())
  * @param sampleShards Optional number of shards to sample (default: 1)
  * @returns An object containing:
- *   - status: The current status of the rate limit (ok, retryAt)
+ *   - status: The current status of the rate limit (ok, retryAt), undefined
+ *     until the query has loaded and the effect has sampled the clock.
  *     If the rate limit value is below the count (or 0 if unspecified), the
  *     retryAt will be set to the time when the client can retry.
- *   - checkValue: A function that returns the current value of the rate limit
+ *   - check: Pass a timestamp during render. Outside render, omitting it
+ *     checks the rate limit at the current time.
  */
 export function useRateLimit(
   getRateLimitValueQuery: GetRateLimitValueQuery,
@@ -52,7 +54,6 @@ export function useRateLimit(
   // This is the offset between the client and server time.
   // clientTime + timeOffset = serverTime
   const [timeOffset, setTimeOffset] = useState<number>(0);
-  const refresh = useForceUpdate();
 
   const convex = useConvex();
 
@@ -104,27 +105,47 @@ export function useRateLimit(
     [rateLimitData, timeOffset],
   );
 
-  const currentValue = check(Date.now(), count ?? 1);
-  const ret = useMemo(() => {
-    if (!currentValue) return { status: undefined, check };
-    if (currentValue.value < 0) {
-      return {
-        status: { ok: false as const, retryAt: currentValue.retryAt! },
-        check,
-      };
-    }
-    return { status: { ok: true as const, retryAt: undefined }, check };
-  }, [currentValue, check]);
+  const [sample, setSample] = useState<{
+    check: typeof check;
+    count: number;
+    status: { ok: true; retryAt: undefined } | { ok: false; retryAt: number };
+  }>();
+  const requested = count ?? 1;
 
+  // Sample the clock after commit and again when the next token is due.
+  // A new query result, count, or clock offset invalidates the old timer.
   useEffect(() => {
-    if (ret?.status?.ok !== false) return;
-    const interval = setTimeout(refresh, ret.status.retryAt - Date.now());
-    return () => clearTimeout(interval);
-  }, [ret?.status?.ok, ret?.status?.retryAt, refresh]);
+    if (!rateLimitData) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      const time = Date.now();
+      const value = check(time, requested);
+      if (!value) return;
+      const { retryAt } = value;
+      setSample({
+        check,
+        count: requested,
+        status:
+          retryAt === undefined
+            ? { ok: true, retryAt }
+            : { ok: false, retryAt },
+      });
+      if (retryAt !== undefined) {
+        // Round up fractional refills and stay within the browser timer limit.
+        timer = setTimeout(
+          update,
+          Math.min(Math.ceil(retryAt - time), 2 ** 31 - 1),
+        );
+      }
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [rateLimitData, check, requested]);
 
-  return ret;
-}
-
-function useForceUpdate() {
-  return useReducer((c) => c + 1, 0)[1];
+  // Never report a status calculated for a previous query or count.
+  const status =
+    sample?.check === check && sample.count === requested
+      ? sample.status
+      : undefined;
+  return useMemo(() => ({ status, check }), [status, check]);
 }

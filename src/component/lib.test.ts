@@ -424,7 +424,13 @@ describe.each(["token bucket", "fixed window"] as const)(
 
       await t.mutation(api.lib.creditRateLimit, { name, config, count: 2 });
 
-      expect((await t.query(api.lib.getValue, { name, config })).value).toBe(2);
+      const { value } = await t.query(api.lib.getValue, { name, config });
+      if (kind === "token bucket") {
+        // convex-test can advance the transaction clock by 1 ms under fake timers.
+        expect(value).toBeCloseTo(2, 5);
+      } else {
+        expect(value).toBe(2);
+      }
       expect((await t.query(api.lib.checkRateLimit, { name, config })).ok).toBe(
         true,
       );

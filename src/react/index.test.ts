@@ -27,6 +27,7 @@ describe("useRateLimit", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -73,6 +74,70 @@ describe("useRateLimit", () => {
     expect(result.current.status?.ok).toBe(false);
     expect(result.current.status?.retryAt).toBeDefined();
     expect(result.current.check()?.value).toBeCloseTo(0, 1);
+  });
+
+  test("samples time after render and wakes at the requested token count", () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    mockedUseQuery.mockReturnValue({
+      value: 0,
+      ts: start,
+      shard: 0,
+      config: { kind: "token bucket", rate: 3, period: 1000 },
+    });
+    const query = {} as GetRateLimitValueQuery;
+    const clock = vi.spyOn(Date, "now");
+    const renderReads: number[] = [];
+    const { result, rerender, unmount } = renderHook(
+      (count: number) => {
+        const before = clock.mock.calls.length;
+        const limit = useRateLimit(query, { count });
+        renderReads.push(clock.mock.calls.length - before);
+        return limit;
+      },
+      { initialProps: 1 },
+    );
+    expect(result.current.status?.ok).toBe(false);
+    act(() => vi.advanceTimersByTime(100));
+    rerender(2);
+    expect(result.current.status?.retryAt).toBeCloseTo(start + 2000 / 3);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => vi.advanceTimersByTime(566));
+    expect(result.current.status?.ok).toBe(false);
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.status?.ok).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(renderReads.every((reads) => reads === 0)).toBe(true);
+    clock.mockRestore();
+    unmount();
+  });
+
+  test("cancels a pending retry when the query changes or unmounts", () => {
+    vi.useFakeTimers();
+    const query = {} as GetRateLimitValueQuery;
+    const data: GetValueReturns = {
+      value: 0,
+      ts: Date.now(),
+      shard: 0,
+      config: { kind: "fixed window", rate: 1, period: 1000 },
+    };
+    mockedUseQuery.mockReturnValue(data);
+    const { result, rerender, unmount } = renderHook(() => useRateLimit(query));
+    expect(result.current.status?.ok).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
+    mockedUseQuery.mockReturnValue(undefined);
+    rerender();
+    expect(result.current.status).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => vi.advanceTimersByTime(1500));
+    mockedUseQuery.mockReturnValue(data);
+    rerender();
+    expect(result.current.status?.ok).toBe(true);
+    mockedUseQuery.mockReturnValue({ ...data, ts: Date.now() });
+    rerender();
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   test("handles clock skew correctly", () => {
