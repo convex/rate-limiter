@@ -398,6 +398,60 @@ describe.each(["token bucket", "fixed window"] as const)(
         }),
       ).rejects.toThrow("Rate limit simple count 4 exceeds 3.");
     });
+
+    test("rejects a count that no single one of two shards can serve", async () => {
+      const t = convexTest(schema, modules);
+      const config = { kind, rate: 10, period: Second, shards: 2 };
+      const args = { name: "two shards", config };
+      await expect(
+        t.mutation(api.lib.rateLimit, { ...args, count: 6 }),
+      ).rejects.toThrow(
+        "Rate limit two shards count 6 exceeds 5 per 2 shards. To allow it, " +
+          "use fewer shards, or multiply rate and period (and capacity and " +
+          "maxReserved, if set) by at least 2.",
+      );
+      const result = await t.mutation(api.lib.rateLimit, { ...args, count: 5 });
+      expect(result.ok).toBe(true);
+    });
+
+    test("the advice for a sharded limit allows the request", async () => {
+      const t = convexTest(schema, modules);
+      const config = { kind, rate: 10, period: Second, shards: 4 };
+      const args = { name: "advice", count: 12 };
+      // More than the whole capacity, so fewer shards wouldn't help.
+      await expect(
+        t.query(api.lib.checkRateLimit, { ...args, config }),
+      ).rejects.toThrow(
+        "exceeds 5 per 4 shards. To allow it, multiply rate and period (and " +
+          "capacity and maxReserved, if set) by at least 3.",
+      );
+      // Full shards, which can be combined.
+      await t.run(async (ctx) => {
+        for (let shard = 0; shard < 4; shard++) {
+          await ctx.db.insert("rateLimits", {
+            name: "advice",
+            shard,
+            value: 30 / 4,
+            ts: Date.now(),
+          });
+        }
+      });
+      const result = await t.query(api.lib.checkRateLimit, {
+        ...args,
+        config: { ...config, rate: 30, period: 3 * Second },
+      });
+      expect(result.ok).toBe(true);
+    });
+
+    test("gives no scaling advice when there is no capacity", async () => {
+      const t = convexTest(schema, modules);
+      await expect(
+        t.query(api.lib.checkRateLimit, {
+          name: "zero",
+          config: { kind, rate: 0, period: Second, shards: 4 },
+        }),
+      ).rejects.toThrow(/exceeds 0 per 4 shards\.$/);
+    });
   },
 );
 
