@@ -275,6 +275,8 @@ function shardAdvice(
   count: number,
 ) {
   if (shards === 1) return ".";
+  // With no capacity at all, neither of these would help.
+  if (max <= 0) return ` per ${shards} shards.`;
   // Scaling everything together keeps the average rate the same.
   const scale =
     `multiply rate and period (and capacity and maxReserved, if set) by at ` +

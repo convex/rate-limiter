@@ -349,9 +349,11 @@ and period proportionally to get enough shards and capacity per shard:
 `{ shards: 50, rate: 250, period: 2.5 * SECOND }` or even better:
 `{ shards: 50, rate: 1000, period: 10 * SECOND }`.
 
-A single request can use the capacity of at most two shards (or one, if there
-are only two shards), so keep `2 * capacity / shards` above the largest `count`
-you pass. Larger requests throw an error.
+A single request can use the capacity of at most two shards, so with three or
+more shards keep `2 * capacity / shards` at or above the largest `count` you
+pass. With one or two shards it can only use one, so the most is
+`capacity / shards`. Larger requests throw an error, unless they
+[reserve capacity](#reserving-capacity), which can go over by `maxReserved`.
 
 Note that an async rate limit cannot be sharded.
 

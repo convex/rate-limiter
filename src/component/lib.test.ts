@@ -425,12 +425,32 @@ describe.each(["token bucket", "fixed window"] as const)(
         "exceeds 5 per 4 shards. To allow it, multiply rate and period (and " +
           "capacity and maxReserved, if set) by at least 3.",
       );
+      // Full shards, which can be combined.
+      await t.run(async (ctx) => {
+        for (let shard = 0; shard < 4; shard++) {
+          await ctx.db.insert("rateLimits", {
+            name: "advice",
+            shard,
+            value: 30 / 4,
+            ts: Date.now(),
+          });
+        }
+      });
+      const result = await t.query(api.lib.checkRateLimit, {
+        ...args,
+        config: { ...config, rate: 30, period: 3 * Second },
+      });
+      expect(result.ok).toBe(true);
+    });
+
+    test("gives no scaling advice when there is no capacity", async () => {
+      const t = convexTest(schema, modules);
       await expect(
         t.query(api.lib.checkRateLimit, {
-          ...args,
-          config: { ...config, rate: 30, period: 3 * Second },
+          name: "zero",
+          config: { kind, rate: 0, period: Second, shards: 4 },
         }),
-      ).resolves.toBeDefined();
+      ).rejects.toThrow(/exceeds 0 per 4 shards\.$/);
     });
   },
 );
