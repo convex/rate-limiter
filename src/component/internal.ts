@@ -245,7 +245,8 @@ function validateRequest(args: RateLimitArgs) {
   const config = configWithDefaults(args.config);
   const { shards, capacity } = config;
   validateShards(shards);
-  const shardFactor = shards < MIN_CHOOSE_TWO ? 1 : shards / 2;
+  // One shard serves the request, or two combined when there are enough of them.
+  const shardFactor = shards < MIN_CHOOSE_TWO ? shards : shards / 2;
   const max = capacity / shardFactor;
   const count = args.count ?? 1;
   validateCount(args.name, count);
@@ -255,16 +256,33 @@ function validateRequest(args: RateLimitArgs) {
       if (count > max + maxReserved) {
         throw new Error(
           `Rate limit ${args.name} count ${count} exceeds ${(max + maxReserved).toFixed(2)}` +
-            (shards > 1 ? ` per ${shards} shards.` : "."),
+            shardAdvice(shards, shardFactor, max + maxReserved, count),
         );
       }
     }
   } else if (count > max) {
     throw new Error(
       `Rate limit ${args.name} count ${count} exceeds ${max}` +
-        (shards > 1 ? ` per ${shards} shards.` : "."),
+        shardAdvice(shards, shardFactor, max, count),
     );
   }
+}
+
+function shardAdvice(
+  shards: number,
+  shardFactor: number,
+  max: number,
+  count: number,
+) {
+  if (shards === 1) return ".";
+  // Scaling everything together keeps the average rate the same.
+  const scale =
+    `multiply rate and period (and capacity and maxReserved, if set) by at ` +
+    `least ${Math.ceil(count / max)}.`;
+  return (
+    ` per ${shards} shards. To allow it, ` +
+    (count <= max * shardFactor ? `use fewer shards, or ${scale}` : scale)
+  );
 }
 
 function returnSingle(result: Awaited<ReturnType<typeof checkShard>>) {
